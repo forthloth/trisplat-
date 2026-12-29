@@ -32,14 +32,20 @@ const code = (file, title) => `<a href="${source + file}" rel="noopener" target=
 let data;
 let errors = false;
 
-function frameView(scene, index, columns) {
+function frameView(scene, index, columns, cases) {
   const frame = scene.targets[index];
   return `<div class="study-images" style="--cols:${columns.length + 1}">${[['gt', '真实照片'], ...columns]
     .map(([k, label]) => {
       const m = scene.runs[k]?.frames[index];
+      const run = cases.find(c => c.views?.[k]);
+      const view = run?.views[k];
+      const mode = view?.splats ? 'duo' : view?.model.startsWith('lvsm') ? 'comparison' : 'mesh';
+      const url = k === 'gt' ? `#${scene.id}/dense/gt/${index}` :
+        view ? `#${scene.id}/${run.variant}/${mode}/t${index}/${view.model}/${view.camera}` : '';
       return `<figure><figcaption>${label}</figcaption>
-        <div><img src="study/${scene.id}-${frame}-${k}.webp" width="224" height="224" alt="${label} 第 ${frame} 帧">
-        ${m ? '<canvas width="224" height="224" hidden></canvas>' : ''}</div>
+        <div>${url ? `<a href="${url}" title="打开${k === 'gt' ? '实拍照片' : mode === 'comparison' ? '图像对比' : '三维场景'}">` : ''}
+        <img src="study/${scene.id}-${frame}-${k}.webp" width="224" height="224" alt="${label} 第 ${frame} 帧">
+        ${m ? '<canvas width="224" height="224" hidden></canvas>' : ''}${url ? '</a>' : ''}</div>
         ${m ? `<strong>${n(m.psnr)} dB</strong><small>SSIM ${n(m.ssim, 3)} · LPIPS ${n(m.lpips, 3)}</small>` :
           `<strong>测试帧 ${frame}</strong><small>RealEstate10K · 224 × 224</small>`}</figure>`;
     }).join('')}</div>`;
@@ -208,7 +214,7 @@ export async function showStudy(root, library, tab, id, frame, group, camera) {
       ${compare ? `<select id="study-camera" aria-label="输入相机">${choice({pred: '预测相机', dataset: '数据集相机'}, camera)}</select>` : ''}
       <button id="show-errors" class="icon" title="显示绝对误差" aria-label="显示绝对误差"><i data-lucide="scan-line"></i></button>
     </div>
-    ${frameView(scene, scene.targets.indexOf(frame), info.columns)}
+    ${frameView(scene, scene.targets.indexOf(frame), info.columns, library.find(s => s.id === scene.id).cases)}
     <div class="study-note"><span id="study-status">单帧指标</span>${info.note}</div>
     ${info.text}
   </article>`;

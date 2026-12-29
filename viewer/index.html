@@ -41,32 +41,51 @@
         <div class="scene-title"><h1 id="title">场景实验室</h1><code id="identity"></code></div>
         <div id="variants" class="segments"></div>
         <button id="info" class="icon" aria-label="实验详情" title="实验详情"><i data-lucide="info"></i></button>
+        <div id="reconstruction" hidden>
+          <label class="select-model">
+            <select id="model" aria-label="重建模型"></select><i data-lucide="chevron-down"></i>
+          </label>
+          <div id="poses" class="segments" aria-label="输入相机位姿"></div>
+          <button id="pair-3d" aria-pressed="false" title="与同位姿的 TriSplat 联动对比"><i data-lucide="columns-2"></i>三维对照</button>
+          <button id="quick-pair" title="打开长跨度 12 帧三维对照"><i data-lucide="columns-2"></i><span>ZPressor++ 三维对照</span></button>
+        </div>
       </div>
       <section id="stage" aria-label="场景视图">
         <div id="viewport"></div>
-        <div id="photo" hidden><img alt="输入照片"></div>
+        <div id="live-pair" hidden>
+          <span class="tag left">TriSplat</span><span class="tag right" id="live-label"></span>
+          <div class="divider" data-split><i data-lucide="grip-vertical"></i></div>
+          <input id="live-split" type="range" min="0" max="100" value="50" aria-label="TriSplat 三维画面占比">
+        </div>
+        <div id="photo" hidden><div class="pair"><img alt="输入照片"></div></div>
         <div id="comparison" hidden>
           <div class="pair">
             <img id="pred" alt="网格渲染">
-            <img id="gt" alt="真实照片">
-            <span class="tag left">真实照片</span><span class="tag right" id="pred-label">网格渲染</span>
-            <div class="divider"><i data-lucide="grip-vertical"></i></div>
+            <div class="gt-mask"><img id="gt" alt="真实照片"></div>
+            <span class="tag left">GT 实拍</span><span class="tag right" id="pred-label">网格渲染</span>
+            <div class="divider" data-split><i data-lucide="grip-vertical"></i></div>
             <input id="split" type="range" min="0" max="100" value="50" aria-label="真实照片所占比例">
           </div>
         </div>
-        <div id="error" hidden><img alt="原始像素绝对误差"></div>
+        <div id="error" hidden><div class="pair"><img alt="原始像素绝对误差"></div></div>
         <div class="modes" id="modes">
-          <button data-mode="mesh"><i data-lucide="box"></i>3D 网格</button>
+          <button data-mode="mesh"><i data-lucide="box"></i>3D 浏览</button>
           <button data-mode="photo"><i data-lucide="images"></i>输入照片</button>
-          <button data-mode="comparison"><i data-lucide="columns-2"></i>新视角对比</button>
+          <button data-mode="gt"><i data-lucide="camera"></i>GT 实拍</button>
+          <button data-mode="comparison"><i data-lucide="columns-2"></i>图像对比</button>
           <button data-mode="error"><i data-lucide="scan-line"></i>误差图</button>
         </div>
         <div id="tools">
-          <button class="icon" id="home" aria-label="回到输入视角" title="回到输入视角"><i data-lucide="focus"></i></button>
-          <button class="icon" id="fit" aria-label="查看整体网格" title="查看整体网格"><i data-lucide="scan"></i></button>
+          <button class="icon" id="home" aria-label="回到所选视角" title="回到所选视角"><i data-lucide="focus"></i></button>
+          <button class="icon" id="fit" aria-label="查看整体场景" title="查看整体场景"><i data-lucide="scan"></i></button>
           <button class="icon" id="spin" aria-pressed="false" aria-label="自动环绕" title="自动环绕"><i data-lucide="orbit"></i></button>
           <button class="icon" id="wire" aria-pressed="false" aria-label="线框模式" title="线框模式"><i data-lucide="triangle"></i></button>
-          <button class="icon" id="frustum" aria-pressed="false" aria-label="预测相机轨迹" title="预测相机轨迹"><i data-lucide="video"></i></button>
+          <button class="icon" id="frustum" aria-pressed="false" aria-label="相机轨迹" title="绿色为输入机位，黄色为 GT 测试机位"><i data-lucide="video"></i></button>
+        </div>
+        <div id="zoom-tools" hidden>
+          <button class="icon" id="zoom-in" aria-label="放大" title="放大"><i data-lucide="zoom-in"></i></button>
+          <button class="icon" id="zoom-reset" aria-label="还原图片大小" title="还原图片大小"><i data-lucide="scan"></i></button>
+          <button class="icon" id="zoom-out" aria-label="缩小" title="缩小"><i data-lucide="zoom-out"></i></button>
         </div>
         <div id="notice" role="status">正在加载场景</div>
         <div class="stage-foot">

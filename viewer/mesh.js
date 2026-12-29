@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { decodeSplats } from './splats.js';
 
 const linear = Array.from({ length: 256 }, (_, i) =>
   new THREE.Color().setRGB(i / 255, 0, 0, THREE.SRGBColorSpace).r);
@@ -8,9 +9,11 @@ async function decode(info, signal) {
   const res = await fetch(`data/${info.file}`, { signal });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const bytes = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  signal.throwIfAborted();
+  if (info.clip !== undefined) return decodeSplats(info, bytes);
   const n = info.count;
   const colorsAt = (info.step ? 18 : 36) * n;
-  const end = colorsAt + 3 * n;
+  const end = colorsAt + (info.vertexColors ? 9 : 3) * n;
   const restored = info.restored || 0;
   if (bytes.byteLength !== end + 40 * restored) throw new Error('网格文件不完整');
   let positions;
@@ -40,12 +43,15 @@ async function decode(info, signal) {
   }
   const rgb = new Uint8Array(bytes, colorsAt);
   const colors = new Float32Array(9 * n);
-  for (let i = 0; i < colors.length; ++i) colors[i] = linear[rgb[Math.floor(i / 9) * 3 + i % 3]];
+  for (let i = 0; i < colors.length; ++i) {
+    colors[i] = linear[rgb[info.vertexColors ? i : Math.floor(i / 9) * 3 + i % 3]];
+  }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.computeBoundingSphere();
-  return geometry;
+  return new THREE.Mesh(geometry,
+    new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
 }
 
 function trajectory(inputs) {
@@ -72,22 +78,47 @@ export function createViewer(container) {
   camera.up.set(0, -1, 0);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.autoRotateSpeed = 1.4;
-  const material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  const cameras = new THREE.LineSegments(new THREE.BufferGeometry(),
-    new THREE.LineBasicMaterial({ color: 0x66ffcf, depthTest: false }));
-  cameras.visible = false;
-  cameras.renderOrder = 2;
-  scene.add(cameras);
-
-  let object, request, active = true, rotating = false, frame;
+  const tracks = [0x66ffcf, 0xffc56b].map(color => {
+    const track = new THREE.LineSegments(new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color, depthTest: false, depthWrite: false, transparent: true }));
+    track.visible = false;
+    track.renderOrder = 2;
+    scene.add(track);
+    return track;
+  });
+  let object, reference, request, active = true, rotating = false, frame, wire = false, split = .5;
+  let focusFocal;
   const draw = () => {
-    if (active && object) renderer.render(scene, camera);
+    if (!active || !object) return;
+    const w = container.clientWidth, h = container.clientHeight;
+    if (!w || !h) return;
+    // Scissor both passes without changing the projection or the virtual camera.
+    const edge = Math.round(split * w);
+    if (reference) {
+      renderer.setScissorTest(true);
+      renderer.setScissor(0, 0, edge, h);
+      object.visible = false;
+      reference.visible = true;
+      renderer.setClearColor(0, 0);
+      renderer.render(scene, camera);
+      renderer.setScissor(edge, 0, w - edge, h);
+      reference.visible = false;
+      object.visible = true;
+    }
+    renderer.setClearColor(0, object.isSplat ? 1 : 0);
+    renderer.render(scene, camera);
+    renderer.setScissorTest(false);
   };
   controls.addEventListener('change', draw);
+  function projection() {
+    camera.fov = focusFocal ? THREE.MathUtils.radToDeg(
+      2 * Math.atan(0.5 / focusFocal / Math.min(1, camera.aspect))) : 52;
+    camera.updateProjectionMatrix();
+  }
   const resize = () => {
     if (!container.clientWidth || !container.clientHeight) return;
     camera.aspect = container.clientWidth / container.clientHeight;
-    camera.updateProjectionMatrix();
+    projection();
     renderer.setSize(container.clientWidth, container.clientHeight, false);
     draw();
   };
@@ -108,54 +139,89 @@ export function createViewer(container) {
     const pose = new THREE.Matrix4().set(...input.pose.flat());
     const forward = new THREE.Vector3(0, 0, 1).transformDirection(pose);
     camera.position.setFromMatrixPosition(pose);
-    const bound = object.geometry.boundingSphere;
+    const bound = object.geometry.boundingSphere.clone().applyMatrix4(object.matrixWorld);
     const dist = Math.max(0.2, bound.center.clone().sub(camera.position).dot(forward));
     controls.target.copy(camera.position).addScaledVector(forward, dist);
-    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(0.5 / input.fy / Math.min(1, camera.aspect)));
-    camera.updateProjectionMatrix();
+    camera.up.set(0, -1, 0).transformDirection(pose);
+    focusFocal = input.fy;
+    projection();
     controls.update();
     draw();
   }
   function fit() {
     if (!object) return;
-    const sphere = object.geometry.boundingSphere;
+    const sphere = object.geometry.boundingSphere.clone().applyMatrix4(object.matrixWorld);
     const radius = sphere.radius;
     controls.target.copy(sphere.center);
     camera.position.copy(sphere.center).addScaledVector(
       new THREE.Vector3(-0.65, -0.5, -1).normalize(), 2.45 * radius / Math.min(1, camera.aspect));
-    camera.fov = 52;
-    camera.updateProjectionMatrix();
+    camera.up.set(0, -1, 0);
+    focusFocal = null;
+    projection();
     controls.update();
     draw();
   }
+  function dispose(mesh) {
+    if (!mesh) return;
+    scene.remove(mesh);
+    mesh.geometry.dispose();
+    mesh.material.dispose();
+    mesh.userData.dispose?.();
+  }
+  function toggleWire(value) {
+    wire = value;
+    for (const model of [object, reference]) {
+      if (model && !model.isSplat) model.material.wireframe = wire;
+    }
+    draw();
+  }
   return {
-    focus, spin, fit,
-    toggleWire(value) { material.wireframe = value; draw(); },
-    toggleCameras(value) { cameras.visible = value; draw(); },
+    focus, spin, fit, toggleWire,
+    setSplit(value) { split = value; if (reference) draw(); },
+    toggleCameras(value) { tracks.forEach(t => { t.visible = value; }); draw(); },
     show(value) {
+      if (value === active) return;
       active = value;
       spin(rotating);
       if (value) resize();
     },
-    async load(run) {
+    async load({ primary, left, scale, inputs, targets }) {
       request?.abort();
       const current = request = new AbortController();
-      if (object) {
-        scene.remove(object);
-        object.geometry.dispose();
-        object = null;
-        renderer.clear();
+      const existing = [object, reference].filter(Boolean);
+      const added = [];
+      const get = async info => {
+        if (!info) return;
+        const cached = existing.find(m => m.name === info.file);
+        if (cached) return cached;
+        const model = await decode(info, current.signal);
+        model.name = info.file;
+        model.isSplat = info.clip !== undefined;
+        added.push(model);
+        return model;
+      };
+      try {
+        const models = await Promise.all([get(primary), get(left)]);
+        current.signal.throwIfAborted();
+        for (const old of existing) if (!models.includes(old)) dispose(old);
+        [object, reference] = models;
+        for (const model of models.filter(Boolean)) {
+          if (!model.isSplat) model.scale.setScalar(1 / scale);
+          model.updateMatrixWorld();
+          model.visible = true;
+          if (!model.parent) scene.add(model);
+        }
+        [inputs, targets].forEach((frames, i) => {
+          tracks[i].geometry.dispose();
+          tracks[i].geometry = trajectory(frames);
+        });
+        toggleWire(wire);
+        return true;
+      } catch (error) {
+        current.abort();
+        added.forEach(dispose);
+        throw error;
       }
-      const geometry = await decode(run.mesh, current.signal);
-      if (current.signal.aborted) {
-        geometry.dispose();
-        return false;
-      }
-      object = new THREE.Mesh(geometry, material);
-      cameras.geometry.dispose();
-      cameras.geometry = trajectory(run.inputs);
-      scene.add(object);
-      return true;
     },
   };
 }

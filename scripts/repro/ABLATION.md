@@ -73,9 +73,11 @@ python scripts/repro/run_zp_lvsm.py --both
 python scripts/repro/run_zp_lvsm.py --lock-anchors
 python scripts/repro/score_zpressor.py --locked --cap6
 python scripts/repro/summarize_ablation.py --models mvsplat mvsplat_v1 pixelsplat lvsm --locked --cap6
-python -m unittest scripts.repro.test_run_stress scripts.repro.test_ablation scripts.repro.test_render_zp_cpu
+python -m unittest scripts.repro.test_run_stress scripts.repro.test_ablation scripts.repro.test_render_zp_cpu scripts.repro.test_pack_splats
 pnpm --dir viewer run build
-python scripts/repro/build_viewer.py --ui-only
+python scripts/repro/build_viewer.py --refresh-views
 ```
 
-最后一条命令假设已经[构建过场景库](README.md#交互查看器)。初次构建去掉 `--ui-only`。在本机查看器进入 [TriSplat 消融](http://127.0.0.1:8765/#ablation) 或 [模型对照](http://127.0.0.1:8765/#zpressor)。消融页面的 WebP 使用无损编码。网页只读取图片、选帧编号和数值，无需分发模型、绝对路径或中间张量。
+最后一条命令假设已经[构建过场景库](README.md#交互查看器)。初次构建去掉 `--refresh-views`。在本机查看器进入 [TriSplat 消融](http://127.0.0.1:8765/#ablation) 或 [模型对照](http://127.0.0.1:8765/#zpressor)。点选有三维结果的模型图打开对应测试机位。消融页面的 WebP 使用无损编码。网页无需分发网络权重、绝对路径或中间张量。
+
+三维对照沿用统一尺度评测的坐标系。TriSplat 的原位姿网格与 GT 位姿网格都除以预测最大间距 B。ZPressor 高斯中心除以 `unit_scale`，协方差除以 `unit_scale` 的平方。[高斯导出器](pack_splats.py)仅保留不透明度达到 1/255 的图元，编码为 16 位位置、半精度 Cholesky 因子和 8 位 RGBA。网页以首个输入机位的方向固定球谐颜色，[渲染器](../../viewer/splats.js)根据实时相机投影各向异性形状并按深度混合。轻量预览额外按不透明度抽样，调整足迹和透明度以缓解空洞，可能引入模糊。模型指标和图片对照均采用完整离线渲染。

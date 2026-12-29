@@ -47,9 +47,10 @@ def pack_mesh(path, dest, cameras, intrinsic, limit):
         faces = faces[preview_indices(mesh, cameras, intrinsic, limit)]
     xyz = np.asarray(mesh.vertices)[faces]
     rgb = np.rint(np.asarray(mesh.vertex_colors)[faces] * 255).astype("u1")
-    if not (rgb == rgb[:, :1]).all() or not np.isfinite(xyz).all():
-        raise ValueError(f"Expected finite, flat-colored TriSplat faces: {path}")
-    # One RGB triplet per triangle. The local view preserves every float32 vertex.
+    if not np.isfinite(xyz).all():
+        raise ValueError(f"Expected finite TriSplat vertices: {path}")
+    # Deduplicated vertices occasionally have different colors within a face.
+    flat = (rgb == rgb[:, :1]).all()
     corrections = b""
     if limit:
         low = xyz.min(axis=(0, 1))
@@ -66,7 +67,10 @@ def pack_mesh(path, dest, cameras, intrinsic, limit):
     else:
         data = xyz.astype("<f4").tobytes()
         info = {}
-    dest.write_bytes(gzip.compress(data + rgb[:, 0].tobytes() + corrections, compresslevel=3, mtime=0))
+    if not flat:
+        info["vertexColors"] = True
+    colors = rgb[:, 0] if flat else rgb
+    dest.write_bytes(gzip.compress(data + colors.tobytes() + corrections, compresslevel=3, mtime=0))
     return {**info, "count": len(faces), "file": dest.name}
 
 
@@ -141,20 +145,83 @@ def export_case(scene, variant, dest, audit, meshes, limit):
     }
 
 
+def export_views(scene, case, study, dest, limit, splat_limit):
+    """Register GT cameras, paired reconstructions and their offline evaluation frames."""
+    variant = case["variant"]
+    key = f"{scene}-{variant}"
+    source = OUT / "repro_inputs" / scene if variant == "base" else OUT / "stress" / key / "input"
+    meta = read(source / "metadata.json")
+    for subset, items in (("context", case["inputs"]), ("target", case["frames"])):
+        if [i["index"] for i in items] != meta[f"{subset}_indices"]:
+            raise ValueError(f"Mismatched {subset}: {key}")
+        for i, item in enumerate(items):
+            item["gtPose"] = np.round(meta[f"{subset}_c2w_normalized"][i], 8).tolist()
+            item["fy"] = meta[f"{subset}_intrinsics_normalized_cropped"][i][1][1]
+    views = case["views"] = {}
+    if not study or variant not in ("wide", "dense"):
+        return
+    count = len(case["inputs"])
+    pred = "aligned_six" if count == 6 else "aligned_twelve"
+    gt = f"gt{count}"
+    scales = study["diag"]["target_scales"]
+    if not np.isclose(scales[pred], scales[gt]) or not scales[gt] > 0:
+        raise ValueError(f"Incompatible scale: {key}")
+    # Both PLYs are in predicted depth units. The viewer divides their XYZ by B.
+    case["baseline"] = scales[gt]
+    views[pred] = {"model": "tri", "camera": "pred", **study["runs"][pred]}
+    mesh = OUT / "ablation" / scene / gt / "mesh"
+    poses = np.array(meta["context_c2w_normalized"])
+    poses[:, :3, 3] *= scales[gt]
+    intrinsics = np.asarray(meta["context_intrinsics_normalized_cropped"])
+    geometry = pack_mesh(mesh / f"{MESH}.ply", dest / f"{scene}-{gt}.bin", poses, intrinsics, limit)
+    geometry["total"] = read(mesh / f"{MESH}_stats.json")["output_triangles"]
+    views[gt] = {"model": "tri", "camera": "dataset", "mesh": geometry, **study["runs"][gt]}
+    for name, results in study["runs"].items():
+        if "anchors" not in results or not name.endswith(f"_{count}"):
+            continue
+        model = name.rsplit("_", 1)[0]
+        folder = OUT / "zpressor" / key / model
+        info = read(folder / "info.json")
+        predicted = model.endswith("_pred")
+        if (info["context_indices"] != meta["context_indices"] or info["target_indices"] != study["targets"]
+                or info["anchors"] != results["anchors"] or study["targets"] != meta["target_indices"]
+                or (info.get("pose", info.get("poses")) not in
+                    (("predicted", "trisplat_aligned") if predicted else ("dataset", "re10k")))):
+            raise ValueError(f"Camera or frame mismatch: {folder}")
+        view = {"model": model.removesuffix("_pred"), "camera": "pred" if predicted else "dataset",
+                "time": info["seconds"], **results}
+        if not model.startswith("lvsm"):
+            if not np.isclose(info["unit_scale"], meta["pose_norm_scale"]):
+                raise ValueError(f"Camera scale mismatch: {folder}")
+            if __package__:
+                from .pack_splats import pack_splats
+            else:
+                from pack_splats import pack_splats
+            view["splats"] = pack_splats(folder, dest / f"{scene}-{name}.bin", splat_limit)
+        views[name] = view
+    print(key, len(views), "paired views", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preview", type=int, default=0, metavar="FACES",
                         help="Cap triangles per model for an independent compact web build")
+    parser.add_argument("--splat-limit", type=int, help="Gaussian preview budget (defaults to --preview)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--ui-only", action="store_true", help="Refresh frontend and study without re-encoding meshes")
     mode.add_argument("--data-only", action="store_true", help="Only encode the scene files")
+    mode.add_argument("--refresh-views", action="store_true", help="Update GT and paired views, reuse base meshes")
     args = parser.parse_args()
-    if args.preview < 0:
-        parser.error("--preview must be nonnegative")
+    if args.preview < 0 or (args.splat_limit is not None and args.splat_limit < 0):
+        parser.error("Preview limits must be nonnegative")
     dist = OUT / ("site-build/dist" if args.preview else "viewer")
     dest = dist / "data"
     dest.mkdir(parents=True, exist_ok=True)
-    if not args.ui_only:
+    study = OUT / "ablation/study.json"
+    dataset = read(study) if study.is_file() else {}
+    if args.refresh_views:
+        rows = read(dist / "scenes.json")
+    elif not args.ui_only:
         spec = read(ROOT / "assets/repro_cases.json")
         labels = read(ROOT / "assets/repro_labels.json")
         base = read(ROOT / "assets/evaluation_index_re10k_mesh_6ctx.json")
@@ -169,11 +236,15 @@ def main():
                 raise ValueError(f"Holdout mismatch: {scene}")
             rows.append({"id": scene, "name": labels[scene], "cases": cases})
             print(scene, labels[scene], flush=True)
-        (dist / "scenes.json").write_text(json.dumps(rows, ensure_ascii=False, allow_nan=False))
         print(f"{len(rows)} scenes, {len(meshes)} meshes, {sum(len(s['cases']) for s in rows)} cases")
-    study = OUT / "ablation/study.json"
+    if not args.ui_only:
+        studies = {s["id"]: s for s in dataset.get("scenes", [])}
+        for row in rows:
+            for case in row["cases"]:
+                export_views(row["id"], case, studies.get(row["id"]), dest, args.preview,
+                             args.preview if args.splat_limit is None else args.splat_limit)
+        (dist / "scenes.json").write_text(json.dumps(rows, ensure_ascii=False, allow_nan=False))
     if study.is_file():
-        dataset = read(study)
         if (dist / "scenes.json").is_file():
             cases = {s["id"]: s["cases"] for s in read(dist / "scenes.json")}
             for scene in dataset["scenes"]:
