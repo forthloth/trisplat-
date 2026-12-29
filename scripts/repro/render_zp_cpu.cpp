@@ -15,9 +15,9 @@ struct Range {
         hi = int(std::clamp(std::min(last, std::ceil(center + support) + 1), 0.f, float(side)));
     }
 };
-}
 
-extern "C" void blend(int count, int side, const float* row, float* rgba) {
+template<typename Record>
+void rasterize(int count, int side, const float* row, float* rgba, Record record) {
     for (int i = 0; i < count; ++i, row += 9) {
         const float x = row[0], y = row[1];
         const float xx = row[2], xy = row[3], yy = row[4];
@@ -47,8 +47,31 @@ extern "C" void blend(int count, int side, const float* row, float* rgba) {
                 }
                 for (int channel = 0; channel < 3; ++channel)
                     pixel[channel] += row[6 + channel] * (alpha * transmission);
+                record(i, v * side + u, alpha * transmission);
                 transmission = remaining;
             }
         }
     }
+}
+}
+
+extern "C" void blend(int count, int side, const float* row, float* rgba) {
+    rasterize(count, side, row, rgba, [](int, int, float) {});
+}
+
+// Each projected splat contributes one sparse column, in depth-sorted order.
+extern "C" int blend_weights(int count, int side, const float* row, float* rgba,
+                             int capacity, int* offsets, int* pixels, float* weights) {
+    std::fill_n(offsets, count + 1, 0);
+    int total = 0;
+    rasterize(count, side, row, rgba, [&](int i, int pixel, float weight) {
+        if (total < capacity) {
+            pixels[total] = pixel;
+            weights[total] = weight;
+        }
+        ++total;
+        ++offsets[i + 1];
+    });
+    for (int i = 0; i < count; ++i) offsets[i + 1] += offsets[i];
+    return total;
 }

@@ -1,16 +1,17 @@
 import {
   createIcons, Box, ChartNoAxesColumn, Github, X, Search, PanelLeft, Info, Images,
   Columns2, ScanLine, GripVertical, Focus, Scan, Orbit, Triangle, Video, Maximize, FlaskConical,
-  Camera, ZoomIn, ZoomOut, ChevronDown,
+  Camera, ZoomIn, ZoomOut, ChevronDown, Layers,
 } from 'lucide';
 import { createViewer } from './mesh.js';
 import { createZoom } from './photo.js';
 import { results } from './results.js';
 import { showStudy } from './study.js';
+import { showRecovery } from './recovery.js';
 
 createIcons({ icons: { Box, ChartNoAxesColumn, Github, X, Search, PanelLeft, Info,
   Images, Columns2, ScanLine, GripVertical, Focus, Scan, Orbit, Triangle, Video, Maximize, FlaskConical,
-  Camera, ZoomIn, ZoomOut, ChevronDown } });
+  Camera, ZoomIn, ZoomOut, ChevronDown, Layers } });
 const $ = id => document.getElementById(id);
 const pressed = (element, value) => element.setAttribute('aria-pressed', value);
 const choose = (group, key, value) => {
@@ -28,7 +29,7 @@ const pc = n => `${(n * 100).toFixed(2)}%`;
 const modes = ['mesh', 'photo', 'gt', 'comparison', 'error'];
 const src = file => `data/${file}`;
 const defaultId = '36fc018c7b62b997';
-let scenes, scene, run, mode, viewer, current, loaded, loading, views, pairing;
+let scenes, scene, run, mode, viewer, current, loaded, loading, views, pairing, recovery;
 let input = 0, target = 0, filter = 'all', onTarget = false, photoScale = 1, imageRequest = 0;
 let needsFocus = true;
 
@@ -72,6 +73,7 @@ function showNotice(message = '') {
 const activeMode = () => pairing && mode === 'mesh' ? 'duo' : mode;
 const activeIndex = () => onTarget ? `t${target}` : `${input}`;
 const paired = () => pairing && mode === 'mesh';
+const baseline = () => current.recovery ? 'mvsplat_cap6' : 'tri';
 const inputs = () => run.inputs.map(item => {
   if (current.camera === 'dataset') return { ...item, pose: item.gtPose };
   if (current.camera === 'raw') return item;
@@ -86,10 +88,10 @@ function focus() {
   needsFocus = false;
 }
 function geometry() {
-  const left = views.find(v => v.model === 'tri' && v.camera === current.camera);
+  const left = views.find(v => v.model === baseline() && v.camera === current.camera);
   return {
     primary: current.splats || current.mesh || run.mesh,
-    left: paired() ? left.mesh || run.mesh : null,
+    left: paired() ? left.splats || left.mesh || run.mesh : null,
     scale: current.camera === 'raw' ? 1 : run.baseline,
     inputs: inputs(), targets: targets(),
   };
@@ -145,9 +147,9 @@ function metrics() {
     ['三角面', fmt(current.mesh?.total || run.faces), '完整后处理网格的三角形数量'],
     ['编码耗时', `${run.time.toFixed(2)} <small>s</small>`, '原始 CPU 前向，不含导出与渲染'],
   ];
-  const fields = paired() ? ['tri', current.model].flatMap(key => {
+  const fields = paired() ? [baseline(), current.model].flatMap((key, index) => {
     const v = views.find(i => i.model === key && i.camera === current.camera);
-    const label = models[key].split(/[ +]/)[0];
+    const label = current.recovery ? ['恢复前', '恢复后'][index] : models[key].split(/[ +]/)[0];
     return [['PSNR', `${v.psnr.toFixed(2)} <small>dB</small>`], ['SSIM', v.ssim.toFixed(3)],
       ['LPIPS', v.lpips.toFixed(3)]].map(([name, value]) => [`${label} ${name}`, value, `${models[key]} · 测试帧均值`]);
   }) : [...quality, ...details];
@@ -249,13 +251,18 @@ function controls() {
     title="${v.camera === 'pred' ? '按预测轨迹最大间距对齐尺度' : v.camera === 'dataset' ? '使用数据集标注的输入相机重建' : 'TriSplat 原始尺度'}"
     aria-pressed="${current === v}">${cameras[v.camera]}</button>`).join('');
   $('pair-3d').hidden = quick || !views.some(v => v.splats) || current.model.startsWith('lvsm');
+  $('pair-3d').title = current.recovery ? '与恢复前的 ZPressor++ 联动对照' : '与同位姿的 TriSplat 联动对比';
+  $('recover').hidden = !run.views?.rec_widecolor_12;
   pressed($('pair-3d'), paired());
   const meshButton = document.querySelector('[data-mode=mesh]');
   meshButton.disabled = current.model.startsWith('lvsm');
   meshButton.title = meshButton.disabled ? 'LVSM 只输出二维图像' : '自由视角';
-  $('wire').hidden = !!current.splats && !paired();
+  $('wire').hidden = !!current.splats && (!paired() || !!current.recovery);
   $('live-pair').hidden = !paired();
-  $('live-label').textContent = models[current.model];
+  const left = current.recovery ? '恢复前' : 'TriSplat';
+  $('live-pair').querySelector('.left').textContent = left;
+  $('live-split').setAttribute('aria-label', `${left}三维画面占比`);
+  $('live-label').textContent = current.recovery ? '恢复后' : models[current.model];
 }
 function update() {
   page('browse');
@@ -342,7 +349,7 @@ $('variants').onclick = e => {
   const next = scene.cases.find(c => c.variant === variant);
   const matching = next.inputs.findIndex(f => f.index === run.inputs[input].index);
   const idx = onTarget ? activeIndex() : matching >= 0 ? matching : '';
-  const model = current.model === 'mvsplat_cap6' ? 'mvsplat' : current.model === 'lvsm_locked' ? 'lvsm' : current.model;
+  const model = current.recovery || current.model === 'mvsplat_cap6' ? 'mvsplat' : current.model === 'lvsm_locked' ? 'lvsm' : current.model;
   select(scene, variant, scene.cases.length === 2 ? 'comparison' : activeMode(), idx, model, current.camera);
 };
 $('quick-pair').onclick = () => select(scene, 'dense', 'duo', `t${target}`, 'mvsplat', 'dataset');
@@ -456,17 +463,18 @@ $('info').onclick = () => {
     <dl>${rows.map(([name, value]) => `<dt>${name}</dt><dd>${value}</dd>`).join('')}</dl>
     <p>GT 实拍是保留的测试照片。GT 位姿沿用数据集标注的输入相机，三维几何由所选模型预测。数据集没有提供真实三维网格。</p>
     ${current.splats ? '<p>实时高斯预览按首帧方向固定颜色并量化形状。网页抽样版本对不透明度与大小做补偿。图像对比与指标使用原始高斯和球谐颜色的离线渲染。</p>' : ''}
-    ${current.model === 'tri' || paired() ? `<p>TriSplat 测试图使用完整网格、Open3D 最近命中和 2 倍超采样。${run.mesh.step ? '网页优先保留输入相机可见的面片，抽样可能引入额外空隙。' : ''}</p>` : ''}
+    ${current.model === 'tri' || (paired() && !current.recovery) ? `<p>TriSplat 测试图使用完整网格、Open3D 最近命中和 2 倍超采样。${run.mesh.step ? '网页优先保留输入相机可见的面片，抽样可能引入额外空隙。' : ''}</p>` : ''}
     ${current.model.startsWith('lvsm') ? '<p>LVSM 直接生成测试机位的 RGB 图像，仅提供二维结果。</p>' : ''}`;
   document.querySelector('dialog').showModal();
 };
 $('dismiss').onclick = () => document.querySelector('dialog').close();
 $('browse').onclick = () => {
   const [tab, id, frame, model, camera] = location.hash.slice(1).split('/');
-  if (['ablation', 'zpressor'].includes(tab) && id) {
+  if (['ablation', 'zpressor', 'recovery'].includes(tab) && id) {
     const frames = scenes.find(s => s.id === id).cases.find(c => c.variant === 'dense').frames;
     const idx = Math.max(0, frames.findIndex(f => f.index === Number(frame)));
-    location.hash = tab === 'zpressor' ? `${id}/dense/duo/t${idx}/${model}/${camera}` : `${id}/dense/mesh/t${idx}/tri/pred`;
+    if (tab === 'recovery') location.hash = `${id}/dense/duo/t${idx}/rec_${model}/dataset`;
+    else location.hash = tab === 'zpressor' ? `${id}/dense/duo/t${idx}/${model}/${camera}` : `${id}/dense/mesh/t${idx}/tri/pred`;
   } else if (run) update();
   else if (scenes) select(scenes[0]);
 };
@@ -475,18 +483,39 @@ $('analysis').onclick = () => {
   page('analysis');
   history.replaceState(null, '', '#results');
 };
+$('recover').onclick = () => {
+  location.hash = `recovery/${scene.id}/${run.frames[target].index}/${current.recovery ? current.model.slice(4) : 'widecolor'}`;
+};
 $('experiments').onclick = () => {
   if (!scenes || !$('study').hidden) return;
   const here = scene?.cases.length === 3 && !document.querySelector('main').hidden;
+  if (here && current.recovery) return $('recover').click();
   const model = current?.model.replace('_cap6', '').replace('_locked', '');
   location.hash = !here ? 'ablation' : model === 'tri' ? `ablation/${scene.id}/${run.frames[target].index}` :
     `zpressor/${scene.id}/${run.frames[target].index}/${model}/${current.camera}`;
 };
 
-function navigate() {
+async function navigate() {
   if (!scenes) return;
   const [id, variant, view, index, config, pose] = location.hash.slice(1).split('/');
   if (id === 'results') return $('analysis').click();
+  if (id === 'recovery' && models.rec_widecolor) {
+    page('experiments');
+    const route = location.hash;
+    if (!recovery) {
+      $('study').innerHTML = '<p class="empty">正在读取恢复实验</p>';
+      try {
+        const response = await fetch('recovery.json');
+        if (!response.ok) throw new Error(response.statusText);
+        recovery = await response.json();
+      } catch {
+        if (route === location.hash) $('study').innerHTML = '<p class="empty">结果读取失败，请刷新页面</p>';
+        return;
+      }
+    }
+    if (route === location.hash) showRecovery($('study'), recovery, variant, view, index);
+    return;
+  }
   if (!$('experiments').hidden && ['ablation', 'zpressor'].includes(id)) {
     page('experiments');
     showStudy($('study'), scenes, id, variant, view, index, config);
@@ -507,6 +536,11 @@ try {
   const response = await fetch('scenes.json');
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   scenes = await response.json();
+  for (const c of scenes.flatMap(s => s.cases)) {
+    for (const v of Object.values(c.views || {})) {
+      if (v.recovery) models[v.model] = `恢复 · ${v.recovery}`;
+    }
+  }
   scenes.sort((a, b) => Number(b.id === defaultId) - Number(a.id === defaultId));
   library();
   $('results').innerHTML = results(scenes, !$('experiments').hidden);

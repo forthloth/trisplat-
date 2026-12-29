@@ -202,10 +202,12 @@ export async function showStudy(root, library, tab, id, frame, group, camera) {
   const link = (s = scene, f = frame, g = group, c = camera) => href(tab, s, f, g, c);
   history.replaceState(null, '', link());
   const info = compare ? comparison(scene, group, camera, library, frame) : ablation(scene, group);
+  const recovery = library.find(s => s.id === scene.id).cases.some(c => c.views?.rec_widecolor_12);
   root.innerHTML = `<article>
     <div class="row study-head"><h1>长跨度重建 · 6 → 12 帧</h1>
       ${hasModels ? `<div class="segments"><a aria-current="${!compare}" href="${href('ablation', scene, frame)}">TriSplat 消融</a>
-        <a aria-current="${compare}" href="${href('zpressor', scene, frame)}">ZPressor 对照</a></div>` : ''}
+        <a aria-current="${compare}" href="${href('zpressor', scene, frame)}">ZPressor 对照</a>
+        ${recovery ? `<a href="${href('recovery', scene, frame)}">可恢复性</a>` : ''}</div>` : ''}
     </div>
     <div class="study-controls">
       <select id="study-scene" aria-label="测试场景">${choice(Object.fromEntries(scenes.map(s => [s.id, s.name])), scene.id)}</select>

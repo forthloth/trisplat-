@@ -211,6 +211,7 @@ def main():
     mode.add_argument("--ui-only", action="store_true", help="Refresh frontend and study without re-encoding meshes")
     mode.add_argument("--data-only", action="store_true", help="Only encode the scene files")
     mode.add_argument("--refresh-views", action="store_true", help="Update GT and paired views, reuse base meshes")
+    mode.add_argument("--refresh-recovery", action="store_true", help="Update recovery on an existing paired build")
     args = parser.parse_args()
     if args.preview < 0 or (args.splat_limit is not None and args.splat_limit < 0):
         parser.error("Preview limits must be nonnegative")
@@ -219,7 +220,10 @@ def main():
     dest.mkdir(parents=True, exist_ok=True)
     study = OUT / "ablation/study.json"
     dataset = read(study) if study.is_file() else {}
-    if args.refresh_views:
+    if args.refresh_recovery:
+        if not (OUT / "recovery/recovery.json").is_file() or not (dist / "scenes.json").is_file():
+            parser.error("Build paired views and score recovery first")
+    elif args.refresh_views:
         rows = read(dist / "scenes.json")
     elif not args.ui_only:
         spec = read(ROOT / "assets/repro_cases.json")
@@ -237,7 +241,7 @@ def main():
             rows.append({"id": scene, "name": labels[scene], "cases": cases})
             print(scene, labels[scene], flush=True)
         print(f"{len(rows)} scenes, {len(meshes)} meshes, {sum(len(s['cases']) for s in rows)} cases")
-    if not args.ui_only:
+    if not (args.ui_only or args.refresh_recovery):
         studies = {s["id"]: s for s in dataset.get("scenes", [])}
         for row in rows:
             for case in row["cases"]:
@@ -261,8 +265,14 @@ def main():
                     if not (folder / name).exists() or src.stat().st_mtime_ns > (folder / name).stat().st_mtime_ns:
                         shutil.copy2(src, folder)
         shutil.copy2(study, dist)
+        if not args.ui_only and (OUT / "recovery/recovery.json").is_file():
+            if __package__:
+                from .export_recovery import export_recovery
+            else:
+                from export_recovery import export_recovery
+            export_recovery(OUT / "recovery", dist, args.preview if args.splat_limit is None else args.splat_limit)
     if not args.data_only:
-        for src in ("style.css", "dist/app.js"):
+        for src in ("style.css", "recovery.css", "dist/app.js"):
             shutil.copy2(ROOT / "viewer" / src, dist)
         index = (ROOT / "viewer/index.html").read_text()
         if study.is_file():

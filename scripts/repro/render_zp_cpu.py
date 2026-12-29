@@ -19,20 +19,27 @@ from torch.nn.functional import normalize
 
 
 @cache
-def _compositor():
+def _library():
     source = Path(__file__).with_suffix(".cpp")
     with tempfile.TemporaryDirectory() as tmp:
         library = Path(tmp) / "splat.so"
         subprocess.run(["c++", "-std=c++17", "-O3", "-shared", "-fPIC", str(source),
                         "-o", str(library)], check=True)
-        blend = ctypes.CDLL(str(library)).blend
+        lib = ctypes.CDLL(str(library))
     array = np.ctypeslib.ndpointer(np.float32, flags="C_CONTIGUOUS")
-    blend.argtypes = [ctypes.c_int, ctypes.c_int, array, array]
-    blend.restype = None
-    return blend
+    indices = np.ctypeslib.ndpointer(np.int32, flags="C_CONTIGUOUS")
+    lib.blend.argtypes = [ctypes.c_int, ctypes.c_int, array, array]
+    lib.blend.restype = None
+    lib.blend_weights.argtypes = [*lib.blend.argtypes, ctypes.c_int, indices, indices, array]
+    lib.blend_weights.restype = ctypes.c_int
+    return lib
 
 
-def _colors(coefficients, direction):
+def _compositor():
+    return _library().blend
+
+
+def _colors(coefficients, direction, *, clamp=True):
     degree = min(math.isqrt(coefficients.shape[-1]) - 1, 3)
     xyz = normalize(direction, dim=-1)
     basis = spherical_harmonics(list(range(degree + 1)), xyz * xyz.new_tensor([-1, 1, -1]),
@@ -41,7 +48,8 @@ def _colors(coefficients, direction):
         # The modified rasterizer uses z, not y, in this one coefficient.
         x, _, z = xyz.unbind(-1)
         basis[:, 14] = math.sqrt(105 / (16 * math.pi)) * z * (z.square() - x.square())
-    return (0.5 + torch.einsum("nd,ncd->nc", basis, coefficients[:, :, :basis.shape[1]])).clamp_min(0)
+    colors = 0.5 + torch.einsum("nd,ncd->nc", basis, coefficients[:, :, :basis.shape[1]])
+    return colors.clamp_min(0) if clamp else colors
 
 
 def _tangents(k):
@@ -52,7 +60,7 @@ def _tangents(k):
     return (0.5 * cosine.clamp(-1, 1).acos()).tan()
 
 
-def _screen_splats(means, cov, harmonics, opacity, c2w, k, side):
+def _screen_splats(means, cov, harmonics, opacity, c2w, k, side, *, return_ids=False, clamp=True):
     world_to_camera = c2w.inverse()[:3]
     rotation = world_to_camera[:, :3]
     camera = means @ rotation.T + world_to_camera[:, 3]
@@ -67,9 +75,13 @@ def _screen_splats(means, cov, harmonics, opacity, c2w, k, side):
     jacobian = (focal / depth)[..., None] * (rotation[:2] - slope[..., None] * rotation[2])
     projected = jacobian @ cov[visible] @ jacobian.transpose(-1, -2)
     covariance = projected[:, (0, 0, 1), (0, 1, 1)] + k.new_tensor([.3, 0, .3])
-    colors = _colors(harmonics[visible], means[visible] - c2w[:3, 3])
+    colors = _colors(harmonics[visible], means[visible] - c2w[:3, 3], clamp=clamp)
     splats = torch.cat((centers, covariance, opacity[visible, None], colors), dim=1)
-    return splats[torch.argsort(depth[:, 0], stable=True)].contiguous().numpy()
+    order = torch.argsort(depth[:, 0], stable=True)
+    rows = splats[order].contiguous().numpy()
+    if return_ids:
+        return rows, torch.nonzero(visible).flatten()[order].numpy()
+    return rows
 
 
 @torch.inference_mode()

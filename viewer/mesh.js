@@ -5,13 +5,28 @@ import { decodeSplats } from './splats.js';
 const linear = Array.from({ length: 256 }, (_, i) =>
   new THREE.Color().setRGB(i / 255, 0, 0, THREE.SRGBColorSpace).r);
 
-async function decode(info, signal) {
-  const res = await fetch(`data/${info.file}`, { signal });
+async function unzip(file, signal) {
+  const res = await fetch(`data/${file}`, { signal });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const bytes = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   signal.throwIfAborted();
-  if (info.clip !== undefined) return decodeSplats(info, bytes);
+  return bytes;
+}
+
+async function decode(info, signal) {
   const n = info.count;
+  const [bytes, appearance] = await Promise.all([
+    unzip(info.geometryFile || info.file, signal),
+    info.geometryFile ? unzip(info.file, signal) : null,
+  ]);
+  if (appearance) {
+    if (bytes.byteLength !== 22 * n || appearance.byteLength !== 3 * n) throw new Error('高斯颜色文件不完整');
+    const rgba = new Uint8Array(bytes, 18 * n), rgb = new Uint8Array(appearance);
+    for (let i = 0; i < n; ++i) {
+      for (let j = 0; j < 3; ++j) rgba[4 * i + j] = rgb[3 * i + j];
+    }
+  }
+  if (info.clip !== undefined) return decodeSplats(info, bytes);
   const colorsAt = (info.step ? 18 : 36) * n;
   const end = colorsAt + (info.vertexColors ? 9 : 3) * n;
   const restored = info.restored || 0;
@@ -99,7 +114,7 @@ export function createViewer(container) {
       renderer.setScissor(0, 0, edge, h);
       object.visible = false;
       reference.visible = true;
-      renderer.setClearColor(0, 0);
+      renderer.setClearColor(0, reference.isSplat ? 1 : 0);
       renderer.render(scene, camera);
       renderer.setScissor(edge, 0, w - edge, h);
       reference.visible = false;

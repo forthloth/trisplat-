@@ -6,6 +6,7 @@
   <title>TriSplat · 场景实验室</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="recovery.css">
 </head>
 <body>
   <header>
@@ -47,6 +48,7 @@
           </label>
           <div id="poses" class="segments" aria-label="输入相机位姿"></div>
           <button id="pair-3d" aria-pressed="false" title="与同位姿的 TriSplat 联动对比"><i data-lucide="columns-2"></i>三维对照</button>
+          <button id="recover" hidden title="查看原图匹配、四色分区与恢复实验"><i data-lucide="layers"></i>可恢复性</button>
           <button id="quick-pair" title="打开长跨度 12 帧三维对照"><i data-lucide="columns-2"></i><span>ZPressor++ 三维对照</span></button>
         </div>
       </div>
