@@ -189,9 +189,9 @@ def infer(model, meta):
     })
 
 
-def render(model, example, meta):
+def render(model, example, meta, *, mesh_source=None, target_scale=1.0):
     """Use the same cameras, hit rule, AA, blur and VGG metric as run_all20_scenes.sh."""
-    path = model / "mesh" / f"{MESH}.ply"
+    path = (mesh_source or model) / "mesh" / f"{MESH}.ply"
     out = model / "mesh_render" / MESH
     (out / "gt").mkdir(parents=True, exist_ok=True)
     if (out / "metrics.json").is_file():
@@ -204,7 +204,8 @@ def render(model, example, meta):
     ray_scene = renderer.build_ray_scene(mesh)
     frames, gt, pred = [], [], []
     for i, frame in enumerate(meta["target_indices"]):
-        c2w = np.asarray(meta["target_c2w_normalized"][i])
+        c2w = np.array(meta["target_c2w_normalized"][i], dtype=np.float64)
+        c2w[:3, 3] *= target_scale
         k = np.asarray(meta["target_intrinsics_normalized_cropped"][i])
         rgb, coverage = renderer.render_mesh_raycast(
             *ray_scene, renderer.norm_to_pixel_intrinsics(k, SIDE, SIDE), np.linalg.inv(c2w),
@@ -226,6 +227,7 @@ def render(model, example, meta):
         "scene": meta["scene"], "mesh_path": str(path), "context_indices": meta["context_indices"],
         "target_indices": meta["target_indices"], "frames": frames, "num_frames": len(frames),
         "pose_norm_method": "max_pairwise_d", "relative_pose": True, "pose_scale": meta["pose_norm_scale"],
+        "target_translation_multiplier": target_scale,
         "supersample": 2, "hit_mode": "nearest", "shading": "none", "blur_sigma": renderer.DEFAULT_BLUR_SIGMA,
         **means,
     })

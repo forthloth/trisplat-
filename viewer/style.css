@@ -131,6 +131,40 @@ td:first-child { background: white; }
 tr:hover td { background: #f6faf8; }
 .negative { color: #b24928; }
 .positive { color: var(--accent); }
+#study article { max-width: 1280px; }
+#study h2 small { margin-left: 6px; color: var(--muted); font-weight: 400; font-size: .875rem; }
+#study article p { font-size: .875rem; }
+#study .segments { width: max-content; }
+#study .segments a { color: #53605b; padding: 6px 12px; font-size: .875rem; text-decoration: none; border-radius: 4px; white-space: nowrap; }
+#study .segments a[aria-current=true], #show-errors[aria-pressed=true] {
+  color: var(--accent); background: white; box-shadow: 0 1px 3px #14271c21; font-weight: 650;
+}
+.study-controls, .study-line { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.study-controls { margin: 20px 0; }
+.study-controls select { max-width: 100%; height: 38px; border-radius: 5px; background: white; padding: 0 8px; border: 1px solid #d5deda; color: inherit; font: inherit; font-size: .875rem; }
+#study-group { margin-left: auto; }
+#show-errors { border: 1px solid var(--line); height: 38px; width: 38px; }
+#show-errors[aria-pressed=true] { border-color: var(--accent); background: var(--pale); }
+.study-images { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 12px; }
+.study-images figure { margin: 0; min-width: 0; }
+.study-images figcaption { font-size: .9375rem; font-weight: 600; margin-bottom: 8px; }
+.study-images figure > div { background: #edf2ef; aspect-ratio: 1; }
+.study-images img, .study-images canvas { width: 100%; height: auto; display: block; border-radius: 4px; }
+.study-images strong { display: block; margin: 8px 0 1px; font-size: 1.0625rem; font-weight: 600; }
+.study-images small { color: var(--muted); display: block; font-size: .8125rem; text-wrap: balance; }
+.study-note { padding: 16px 0; font-size: .875rem; color: var(--muted); line-height: 1.7; }
+.study-note span { padding-right: 12px; margin-right: 12px; border-right: 1px solid #b5c5bd; color: #293833; font-weight: 550; }
+.study-line { border-top: 1px solid var(--line); padding-top: 18px; column-gap: 22px; font-size: .9375rem; }
+.study-line span b { padding-left: 3px; }
+#study summary { cursor: pointer; color: var(--accent); font-size: .9375rem; font-weight: 550; }
+#study th, #study td { padding: 11px 9px; }
+#study a:hover { color: #004838; }
+@media (max-width: 1050px) {
+  .study-images { gap: 10px; }
+  .study-images small { font-size: .75rem; }
+  .study-controls { gap: 8px; }
+  #study-group { margin-left: 0; }
+}
 @media (max-width: 1160px) {
   :root { --rail: 242px; }
   .scene-title { display: block; }
@@ -181,8 +215,34 @@ tr:hover td { background: #f6faf8; }
   #targets button { flex-basis: calc((100% - 6px)/3); }
   article { padding: 20px 14px 50px; }
   th, td { font-size: .875rem; padding: 9px; }
+  .study-head { flex-wrap: wrap; gap: 12px; }
+  .study-controls { margin: 14px 0; }
+  .study-controls select { min-width: 0; flex: 1 1 auto; }
+  #study .segments a { padding: 6px 8px; }
+  .study-images { grid-template-columns: repeat(2, minmax(0,1fr)); row-gap: 16px; }
+  .study-images figure:first-child:nth-last-child(odd) { grid-column: span 2; display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; align-items: center; }
+  .study-images figure:first-child:nth-last-child(odd) div { grid-row: 1/4; grid-column: 1; }
+  .study-images figure:first-child:nth-last-child(odd) figcaption { align-self: end; margin: 0; }
+  .study-images figure:first-child:nth-last-child(odd) small { align-self: start; }
+  .study-images figcaption { font-size: .875rem; margin-bottom: 4px; }
+  .study-images strong { font-size: .9375rem; margin-top: 4px; }
+  .study-line { gap: 8px 12px; font-size: .875rem; }
+  .study-line > b { flex-basis: 100%; }
+  #study table { white-space: nowrap; }
+  #study td:first-child, #study th:first-child { white-space: normal; min-width: 112px; max-width: 130px; }
+}
+@media (max-width: 440px) {
+  header a.icon { display: none; }
+  nav { gap: 12px; }
+  #study .segments { flex: 1 1 auto; justify-content: center; }
+  #study .segments a { flex: 1; text-align: center; }
+  #study-group { flex-basis: calc(100% - 48px); }
+  .study-controls:has(#study-camera) #study-group { flex-basis: 100%; }
+  .study-images small { max-width: 150px; }
 }
 @media (max-width: 365px) {
   .brand i, header a.icon { display: none; }
   .segments button, .modes button { font-size: .8125rem; padding: 0 3px; }
+  nav { gap: 8px; }
+  nav button { font-size: .8125rem; }
 }

@@ -146,7 +146,7 @@ def main():
     parser.add_argument("--preview", type=int, default=0, metavar="FACES",
                         help="Cap triangles per model for an independent compact web build")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--ui-only", action="store_true", help="Refresh frontend without re-encoding data")
+    mode.add_argument("--ui-only", action="store_true", help="Refresh frontend and study without re-encoding meshes")
     mode.add_argument("--data-only", action="store_true", help="Only encode the scene files")
     args = parser.parse_args()
     if args.preview < 0:
@@ -171,9 +171,32 @@ def main():
             print(scene, labels[scene], flush=True)
         (dist / "scenes.json").write_text(json.dumps(rows, ensure_ascii=False, allow_nan=False))
         print(f"{len(rows)} scenes, {len(meshes)} meshes, {sum(len(s['cases']) for s in rows)} cases")
+    study = OUT / "ablation/study.json"
+    if study.is_file():
+        dataset = read(study)
+        if (dist / "scenes.json").is_file():
+            cases = {s["id"]: s["cases"] for s in read(dist / "scenes.json")}
+            for scene in dataset["scenes"]:
+                for case in cases[scene["id"]]:
+                    if scene["targets"] != [f["index"] for f in case["frames"]]:
+                        raise ValueError(f"Stale study targets: {scene['id']}")
+        folder = dist / "study"
+        folder.mkdir(exist_ok=True)
+        for scene in dataset["scenes"]:
+            for frame in scene["targets"]:
+                for key in ["gt", *scene["runs"]]:
+                    name = f"{scene['id']}-{frame}-{key}.webp"
+                    src = study.parent / "images" / name
+                    if not (folder / name).exists() or src.stat().st_mtime_ns > (folder / name).stat().st_mtime_ns:
+                        shutil.copy2(src, folder)
+        shutil.copy2(study, dist)
     if not args.data_only:
-        for src in ("index.html", "style.css", "dist/app.js"):
+        for src in ("style.css", "dist/app.js"):
             shutil.copy2(ROOT / "viewer" / src, dist)
+        index = (ROOT / "viewer/index.html").read_text()
+        if study.is_file():
+            index = index.replace('id="experiments" hidden', 'id="experiments"')
+        (dist / "index.html").write_text(index)
     print(dist)
 
 

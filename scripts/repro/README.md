@@ -111,6 +111,10 @@ python scripts/repro/run_stress.py --variant extrapolate --rerender
 | 三角片之间是否连接，仿真是否依赖额外校准 | 原始与清理后网格的边界和共享索引、相机归一化尺度 | 重力方向、绝对尺度、接触动力学及与真实物体的物理一致性 |
 | 导出时的过滤和清理影响有多大 | 候选面、筛选后面、清理前后面数及文件大小 | 阈值敏感性、清理前后的画质与碰撞对照 |
 
+## 长跨度消融与模型对照
+
+[消融实验与 ZPressor 复现步骤](ABLATION.md)覆盖同一跨度下 6 张与 12 张的比较、预测尺度对齐、位姿与局部图元的交叉替换，以及两种输入相机条件下的模型对照。完成 `wide` 和 `dense` 后可以单独运行。生成的 `outputs/ablation/study.json` 会在下一次构建查看器时自动接入「消融实验」，已生成网格时只需 `--ui-only`。
+
 ## 交互查看器
 
 完成上述基准、压力测试和审计后，用 Node.js 和 pnpm 构建静态页面。页面从本地按场景加载网格，不需要访问 CDN。以下命令使用已激活的 Python 环境。
@@ -139,6 +143,8 @@ python -m http.server 8765 --bind 127.0.0.1 --directory outputs/viewer
 | `outputs/stress/<scene>-<variant>/` | 采样索引、输入、模型导出、逐帧指标和 `case.json`，失败时查看 `failure.json` |
 | `outputs/stress/audit.json` | 以场景或场景加变体名为键的审计结果。外推和验证副本与同场景基准逐字节相同时只保留基准条目 |
 | `outputs/stress/summary.md`、`outputs/stress/summary.csv` | 中文配对报告与逐帧结果 |
+| `outputs/ablation/` | 分支张量、消融网格、渲染图、配对报告、逐帧 CSV 与网页数据 |
+| `outputs/zpressor/` | 对照模型的高斯、选中锚帧、逐帧图片与指标 |
 | `outputs/viewer/`、`outputs/site-build/dist/` | 本机完整版与可选的抽样预览 |
 
 以上文件由本地脚本生成或下载，受[忽略规则](../../.gitignore)保护。审计会扫描目录内所有匹配文件，包括清单外的自定义实验。复现固定场景集合时应按清单筛选，排查旧缓存混入的情况。

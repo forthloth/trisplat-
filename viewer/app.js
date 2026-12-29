@@ -1,12 +1,13 @@
 import {
   createIcons, Box, ChartNoAxesColumn, Github, X, Search, PanelLeft, Info, Images,
-  Columns2, ScanLine, GripVertical, Focus, Scan, Orbit, Triangle, Video, Maximize,
+  Columns2, ScanLine, GripVertical, Focus, Scan, Orbit, Triangle, Video, Maximize, FlaskConical,
 } from 'lucide';
 import { createViewer } from './mesh.js';
 import { results } from './results.js';
+import { showStudy } from './study.js';
 
 createIcons({ icons: { Box, ChartNoAxesColumn, Github, X, Search, PanelLeft, Info,
-  Images, Columns2, ScanLine, GripVertical, Focus, Scan, Orbit, Triangle, Video, Maximize } });
+  Images, Columns2, ScanLine, GripVertical, Focus, Scan, Orbit, Triangle, Video, Maximize, FlaskConical } });
 const $ = id => document.getElementById(id);
 const pressed = (element, value) => element.setAttribute('aria-pressed', value);
 const choose = (group, key, value) => {
@@ -94,14 +95,19 @@ function metrics(frame) {
   $('stats').innerHTML = fields.map(([name, value, title]) =>
     `<div title="${title}"><span>${name}</span><b>${value}</b></div>`).join('');
 }
+function page(name) {
+  closeLibrary();
+  for (const id of ['browse', 'analysis', 'experiments']) pressed($(id), name === id);
+  document.querySelector('main').hidden = name !== 'browse';
+  $('results').hidden = name !== 'analysis';
+  $('study').hidden = name !== 'experiments';
+  if (name !== 'browse') viewer?.show(false);
+}
 function update() {
   const f = run.frames[target];
   const image = run.inputs[input];
   const test = mode === 'comparison' || mode === 'error';
-  document.querySelector('main').hidden = false;
-  $('results').hidden = true;
-  pressed($('browse'), true);
-  pressed($('analysis'), false);
+  page('browse');
   choose('modes', 'mode', mode);
   choose('inputs', 'i', test ? -1 : input);
   choose('targets', 'i', test ? target : -1);
@@ -231,20 +237,33 @@ $('info').onclick = () => {
   document.querySelector('dialog').showModal();
 };
 $('dismiss').onclick = () => document.querySelector('dialog').close();
-$('browse').onclick = () => { if (run) update(); };
+$('browse').onclick = () => {
+  const [tab, id] = location.hash.slice(1).split('/');
+  if (['ablation', 'zpressor'].includes(tab) && id) {
+    location.hash = `${id}/dense/mesh/2`;
+  } else if (run) update();
+  else if (scenes) select(scenes[0]);
+};
 $('analysis').onclick = () => {
   if (!scenes) return;
-  closeLibrary();
-  viewer?.show(false);
-  document.querySelector('main').hidden = true;
-  $('results').hidden = false;
-  pressed($('browse'), false);
-  pressed($('analysis'), true);
+  page('analysis');
   history.replaceState(null, '', '#results');
+};
+$('experiments').onclick = () => {
+  if (!scenes || !$('study').hidden) return;
+  const current = scene?.cases.length === 3 && !document.querySelector('main').hidden;
+  location.hash = current ? `ablation/${scene.id}/${run.frames[target].index}` : 'ablation';
 };
 
 function navigate() {
-  const [id, variant, view, index] = location.hash.slice(1).split('/');
+  if (!scenes) return;
+  const [id, variant, view, index, config] = location.hash.slice(1).split('/');
+  if (id === 'results') return $('analysis').click();
+  if (!$('experiments').hidden && ['ablation', 'zpressor'].includes(id)) {
+    page('experiments');
+    showStudy($('study'), scenes, id, variant, view, index, config);
+    return;
+  }
   const next = scenes.find(s => s.id === id) || scenes[0];
   if (!$('list').querySelector(`[data-id="${next.id}"]`)) {
     filter = 'all';
@@ -253,7 +272,6 @@ function navigate() {
     library();
   }
   select(next, variant, view, Number(index));
-  if (id === 'results') $('analysis').click();
   $('list').querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
 }
 
@@ -263,7 +281,7 @@ try {
   scenes = await response.json();
   scenes.sort((a, b) => Number(b.id === defaultId) - Number(a.id === defaultId));
   library();
-  $('results').innerHTML = results(scenes);
+  $('results').innerHTML = results(scenes, !$('experiments').hidden);
   navigate();
   window.addEventListener('hashchange', navigate);
 } catch (error) {
