@@ -170,6 +170,16 @@ cython_debug/
 
 # Outputs
 /outputs
+/runs
+/REPRO_REPORT.md
+node_modules/
+.pnpm-store/
+*.ply
+*.off
+*.npy
+*.npz
+*.glb
+*.mp4
 /lightning_logs
 /checkpoints
 

@@ -1,5 +1,9 @@
 <h1 align="center">TriSplat: Simulation-Ready Feed-Forward 3D Scene Reconstruction</h1>
 
+> **中文复现实验** · [安装、下载及运行](scripts/repro/README.md) · [本地交互查看器](scripts/repro/README.md#交互查看器)
+>
+> 此仓库在上游 TriSplat 基础上加入了 RE10K CPU 网格复现、长轨迹和范围外视角测试，以及网格连接性审计。查看器支持逐帧比较输入、三维网格、真实照片、渲染与误差。数据、权重和实验产物保留在本地。
+
 <p align="center">
   <a href="https://arxiv.org/abs/2605.26115"><img src="https://img.shields.io/badge/Paper-B31B1B?style=for-the-badge&logo=arxiv&logoColor=white" alt="Paper"></a>
   <a href="https://lhmd.top/trisplat"><img src="https://img.shields.io/badge/Project%20Page-000000?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Project Page"></a>

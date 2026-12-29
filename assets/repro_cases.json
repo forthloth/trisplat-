@@ -1,0 +1,20 @@
+{
+  "extrapolate": [
+    "a47b88040452d7d9",
+    "fea544b472e9abd1",
+    "20d86cff490c0c42",
+    "c48f19e2ffa52523"
+  ],
+  "paired": [
+    "20422596003ac855",
+    "3c64a373bc1c53bd",
+    "9fa5924d53e1ca57",
+    "fbeb367248e705bc",
+    "36fc018c7b62b997",
+    "79ce50fb7b021e1d",
+    "c9c30723d7c54793"
+  ],
+  "frame_limits": {
+    "c9c30723d7c54793": 240
+  }
+}
